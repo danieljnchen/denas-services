@@ -1,0 +1,9 @@
+version = 1
+SPDX-PackageName = "denas-services"
+SPDX-PackageSupplier = "Daniel Chen <danieljnchen@gmail.com>"
+SPDX-PackageDownloadLocation = "https://github.com/danieljnchen/denas-services"
+
+[[annotations]]
+path = "**"
+SPDX-FileCopyrightText = "2026 Daniel Chen"
+SPDX-License-Identifier = "MIT"
