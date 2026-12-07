@@ -1,0 +1,5 @@
+# Workspace root for denas-services' Lambdas. One lockfile pins every
+# function's dependencies, so a shared layer ships exactly the versions each
+# function is tested against.
+[tool.uv.workspace]
+members = ["denas-*"]
