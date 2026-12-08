@@ -293,16 +293,16 @@ wheels = [
 
 [[package]]
 name = "denas-base"
-version = "0.0.2"
+version = "0.0.3"
 source = { registry = "https://pypi.org/simple" }
 dependencies = [
     { name = "boto3" },
     { name = "msgspec" },
     { name = "python-dateutil" },
 ]
-sdist = { url = "https://files.pythonhosted.org/packages/2d/18/0eedf64b7920f77ee8b57864e68c8643562fe53fe718e3d61aca2d5bdee5/denas_base-0.0.2.tar.gz", hash = "sha256:50414eb3a0515a6d4343f87f42abcee4b7981bb80fa52b056e991339c6bb7529", size = 47013, upload-time = "2026-12-08T02:28:06.908Z" }
+sdist = { url = "https://files.pythonhosted.org/packages/9b/0e/6eb3eac5515dd416b8310b45bf10e3370118ad6727c505173378dc25df1e/denas_base-0.0.3.tar.gz", hash = "sha256:b305f91ecde7ab6749813f1d4261c3697dddcd784eef3b4f1f42759c7e9cbe7b", size = 49737, upload-time = "2026-12-08T22:23:40.357Z" }
 wheels = [
-    { url = "https://files.pythonhosted.org/packages/5f/e3/5955eb906d5ddb22495efc5a610f13067a72b4b072728f9668b3f034bab6/denas_base-0.0.2-py3-none-any.whl", hash = "sha256:d3343a4d33cca8239dbbb018984768e27397c6ce86ddcf41971574208df7bf46", size = 56433, upload-time = "2026-12-08T02:28:05.619Z" },
+    { url = "https://files.pythonhosted.org/packages/41/71/ffd0634b1ffaaa888a0ba93011b05cdda1eef29d87263f8c28f08b36c730/denas_base-0.0.3-py3-none-any.whl", hash = "sha256:31adf4b189d5ed561b467ad5511e8c58ff7ca2cee9b5ec36efdb80af5253fd9c", size = 58865, upload-time = "2026-12-08T22:23:39.375Z" },
 ]
 
 [[package]]
@@ -328,7 +328,7 @@ dev = [
 requires-dist = [
     { name = "aws-lambda-powertools", specifier = "~=3.35.0" },
     { name = "boto3", specifier = "~=1.43.40" },
-    { name = "denas-base", specifier = "~=0.0.2" },
+    { name = "denas-base", specifier = "~=0.0.3" },
     { name = "fastjsonschema", specifier = "~=2.22.2" },
     { name = "pyyaml", specifier = "~=6.0.3" },
 ]
@@ -361,7 +361,7 @@ dev = [
 requires-dist = [
     { name = "aws-lambda-powertools", specifier = "~=3.35.0" },
     { name = "boto3", specifier = "~=1.43.40" },
-    { name = "denas-base", specifier = "~=0.0.2" },
+    { name = "denas-base", specifier = "~=0.0.3" },
 ]
 
 [package.metadata.requires-dev]
