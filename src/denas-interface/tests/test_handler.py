@@ -30,8 +30,9 @@ def test_lambda_handler_dispatches(handler):
 
 
 def test_response_is_json_encodable(handler):
-    """The Lambda runtime JSON-encodes the return value, so enums and bytes
-    (a Transaction's history) must already be plain types."""
+    """The Lambda runtime JSON-encodes the return value, so enums, bytes (a
+    dumped Transaction's history) and structs (decoded history entries) must
+    already be plain types."""
     def call(operation, **params):
         response = handler.lambda_handler(
             {"operation": operation, "params": params}, CONTEXT)
@@ -44,7 +45,8 @@ def test_response_is_json_encodable(handler):
     txn = call("create_transaction", ledger_id="home", txn_date="2026-12-01",
                creator="c", lines=[{"account": "Assets", "amount": 100},
                                    {"account": "Equity", "amount": 100}])
-    call("get_transaction", ledger_id="home", txn_id=txn["txn_id"])
+    call("get_transaction", ledger_id="home", txn_id=txn["txn_id"],
+         history=True)
     call("dump_ledger", ledger_id="home")
 
 

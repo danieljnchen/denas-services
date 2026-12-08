@@ -148,16 +148,17 @@ def test_list_accounts_filters(ok, invoke, ledger, txn):
 def test_account_lifecycle(ok, invoke, ledger):
     path = "Assets:Checking"
     ok("update_account", ledger_id=LEDGER_ID, account=path,
-       description="joint")
+       creator=CREATOR, description="joint")
     cleared = ok("update_account", ledger_id=LEDGER_ID, account=path,
-                 description=None)
+                 creator=CREATOR, description=None)
     assert cleared["description"] is None
 
     ok("create_account", ledger_id=LEDGER_ID, parent="Assets",
        name="Savings", creator=CREATOR)
-    renamed = ok("rename_account", ledger_id=LEDGER_ID, account=path,
-                 name="Current", creator=CREATOR)
-    assert renamed["name"] == "Current"
+    renamed = ok("update_account", ledger_id=LEDGER_ID, account=path,
+                 creator=CREATOR, name="Current", description="main")
+    assert (renamed["name"], renamed["description"]) == ("Current", "main")
+    assert renamed["path"] == "Assets:Current"
 
     moved = ok("move_account", ledger_id=LEDGER_ID,
                account="Assets:Current", new_parent="Assets:Savings",
@@ -202,24 +203,70 @@ def test_unbalanced_transaction_is_args_error(invoke, ledger):
     assert response["error"]["type"] == "DDBArgsError"
 
 
-def test_get_transaction_carries_gzipped_history(ok, txn):
+def test_get_transaction_leaves_history_out_by_default(ok, txn):
+    assert txn["history"] is None
     got = ok("get_transaction", ledger_id=LEDGER_ID, txn_id=txn["txn_id"])
-    history = json.loads(gzip.decompress(base64.b64decode(got["history"])))
-    assert [entry["version"] for entry in history] == [1]
+    assert got["history"] is None
 
 
-def test_get_transaction_history_is_a_listing(ok, txn):
+def test_get_transaction_with_history_is_decoded(ok, txn):
     ok("edit_transaction", ledger_id=LEDGER_ID, txn_id=txn["txn_id"],
        creator="editor", memo="split later")
-    history = ok("get_transaction_history", ledger_id=LEDGER_ID,
-                 txn_id=txn["txn_id"])
-    assert history["cursor"] is None
-    entries = history["items"]
+    got = ok("get_transaction", ledger_id=LEDGER_ID, txn_id=txn["txn_id"],
+             history=True)
+    entries = got["history"]
     assert [(e["version"], e["creator"]) for e in entries] == [
         (1, CREATOR), (2, "editor")]
     assert entries[1]["transaction"]["memo"] == "split later"
     assert [line["path"] for line in entries[1]["transaction"]["lines"]] == [
         "Expenses:Groceries", "Liabilities:Visa"]
+
+
+def test_dump_keeps_history_gzipped(ok, txn):
+    dumped = ok("dump_ledger", ledger_id=LEDGER_ID)["items"]
+    row = next(i for i in dumped if i.get("txn_id") == txn["txn_id"])
+    history = json.loads(gzip.decompress(base64.b64decode(row["history"])))
+    assert [entry["version"] for entry in history] == [1]
+
+
+def test_balancing_line_and_cleared_accounts(ok, invoke, ledger):
+    created = ok("create_transaction", ledger_id=LEDGER_ID,
+                 txn_date="2026-12-03", creator=CREATOR,
+                 cleared_accounts=["Liabilities:Visa"],
+                 lines=[{"account": "Expenses:Groceries", "amount": 8000},
+                        {"account": "Liabilities:Visa"}])
+    assert [(ln["path"], ln["amount"], ln["cleared"])
+            for ln in created["lines"]] == [
+        ("Expenses:Groceries", 8000, False), ("Liabilities:Visa", 8000, True)]
+
+    edited = ok("edit_transaction", ledger_id=LEDGER_ID,
+                txn_id=created["txn_id"], creator=CREATOR,
+                cleared_accounts=["Expenses:Groceries"],
+                lines=[{"account": "Expenses:Groceries", "amount": 9000},
+                       {"account": "Liabilities:Visa"}])
+    assert [(ln["amount"], ln["cleared"]) for ln in edited["lines"]] == [
+        (9000, True), (9000, False)]
+
+    no_lines = invoke("edit_transaction", ledger_id=LEDGER_ID,
+                      txn_id=created["txn_id"], creator=CREATOR,
+                      cleared_accounts=["Expenses:Groceries"])
+    assert no_lines["error"]["type"] == "DDBArgsError"
+
+
+def test_clear_transaction(ok, txn):
+    one = ok("clear_transaction", ledger_id=LEDGER_ID, txn_id=txn["txn_id"],
+             creator=CREATOR, account="Liabilities:Visa")
+    assert [ln["cleared"] for ln in one["lines"]] == [False, True]
+    assert [ln["path"] for ln in one["lines"]] == [
+        "Expenses:Groceries", "Liabilities:Visa"]
+
+    every = ok("clear_transaction", ledger_id=LEDGER_ID,
+               txn_id=txn["txn_id"], creator=CREATOR, version=one["version"])
+    assert [ln["cleared"] for ln in every["lines"]] == [True, True]
+
+    undone = ok("clear_transaction", ledger_id=LEDGER_ID,
+                txn_id=txn["txn_id"], creator=CREATOR, cleared=False)
+    assert [ln["cleared"] for ln in undone["lines"]] == [False, False]
 
 
 def test_transaction_lines_carry_paths(ok, txn):
@@ -232,7 +279,7 @@ def test_transaction_lines_carry_paths(ok, txn):
     got = ok("get_transaction", ledger_id=LEDGER_ID, txn_id=txn["txn_id"])
     assert [line["path"] for line in got["lines"]] == expected
 
-    ok("rename_account", ledger_id=LEDGER_ID, account="Liabilities:Visa",
+    ok("update_account", ledger_id=LEDGER_ID, account="Liabilities:Visa",
        name="Amex", creator=CREATOR)
     listed = ok("list_transactions", ledger_id=LEDGER_ID)["items"]
     assert [line["path"] for line in listed[0]["lines"]] == [
@@ -325,6 +372,24 @@ def test_create_rule_catches_up(ok, ledger):
     assert [line["path"] for line in result["rule"]["template"]["lines"]] == [
         "Liabilities:Visa", "Assets:Checking"]
     assert_no_keys(result["rule"])
+
+
+def test_rule_template_balancing_line_and_no_cleared(ok, invoke, ledger):
+    result = ok("create_rule", ledger_id=LEDGER_ID, name="Pay Visa",
+                rrule="FREQ=MONTHLY", start_date="2099-01-01",
+                creator=CREATOR,
+                lines=[{"account": "Liabilities:Visa", "amount": -100},
+                       {"account": "Assets:Checking"}])
+    assert [ln["amount"] for ln in result["rule"]["template"]["lines"]] == [
+        -100, -100]
+
+    cleared = invoke("create_rule", ledger_id=LEDGER_ID, name="Pay Visa",
+                     rrule="FREQ=MONTHLY", start_date="2099-01-01",
+                     creator=CREATOR,
+                     lines=[{"account": "Liabilities:Visa", "amount": -100,
+                             "cleared": True},
+                            {"account": "Assets:Checking", "amount": -100}])
+    assert cleared["error"]["type"] == "DDBArgsError"
 
 
 def test_rule_lifecycle(ok, invoke, ledger):

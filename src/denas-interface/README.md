@@ -24,11 +24,13 @@ Success:
 ```
 
 `data` is the method's result as plain JSON, without DynamoDB key attributes
-(`PK`, `SK`, `GSI1PK`, ...). Enums are strings; a Transaction's `history` is
-the gzipped JSON denas-base stores, base64-encoded (`get_transaction_history`
-returns it decoded). Transaction lines and Rule template lines carry the
-Account's current `path` beside `account_id` (`null` if it was deleted),
-except in `dump_ledger`, which returns rows as stored. Each row carries `type`, its denas-base class name
+(`PK`, `SK`, `GSI1PK`, ...). Enums are strings. A Transaction's `history`
+is `null`, except from `get_transaction` with `history: true`, where it is
+the decoded list of entries, and in `dump_ledger`, where it is the gzipped
+JSON denas-base stores, base64-encoded. Transaction lines and Rule template
+lines carry the Account's current `path` beside `account_id` (`null` if it
+was deleted), except in `dump_ledger`, which returns rows as stored. Each
+row carries `type`, its denas-base class name
 (`LedgerInfo`, `Account`, `AccountNameMarker`, `Transaction`,
 `RecurringRule`), which tells the kinds in a dump apart.
 
@@ -81,18 +83,17 @@ from the previous page; `version` makes the write fail with
 | `create_account` | `ledger_id`, `parent`, `name`, `creator`, [`description`] | Account |
 | `get_account` | `ledger_id`, `account` | Account, with `path` and `total` |
 | `list_accounts` | `ledger_id`, [`account`], [`status`], [`include_deleted`] | every Account, or `account`'s subtree, by path; `cursor` always `null` |
-| `update_account` | `ledger_id`, `account`, `description` (`null` clears), [`version`] | Account |
-| `rename_account` | `ledger_id`, `account`, `name`, `creator`, [`version`] | Account |
+| `update_account` | `ledger_id`, `account`, `creator`, [`name`], [`description`] (`null` clears), [`version`]; at least one of `name` and `description` | Account |
 | `move_account` | `ledger_id`, `account`, `new_parent`, `creator`, [`version`] | Account |
 | `close_account` | `ledger_id`, `account`, [`version`] | Account |
 | `reopen_account` | `ledger_id`, `account`, [`version`] | Account |
 | `delete_account` | `ledger_id`, `account`, [`version`] | the tombstone |
-| `create_transaction` | `ledger_id`, `txn_date`, `lines`, `creator`, [`source`], [`payee`], [`memo`], [`tags`], [`needs_review`] | Transaction |
-| `get_transaction` | `ledger_id`, `txn_id` | Transaction, with `history` |
-| `get_transaction_history` | `ledger_id`, `txn_id` | history entries, oldest first; `cursor` always `null` |
+| `create_transaction` | `ledger_id`, `txn_date`, `lines`, `creator`, [`source`], [`payee`], [`memo`], [`tags`], [`needs_review`], [`cleared_accounts`] | Transaction |
+| `get_transaction` | `ledger_id`, `txn_id`, [`history`] | Transaction; with `history: true`, its history entries, oldest first |
 | `list_transactions` | `ledger_id`, [`start_date`], [`end_date`], [`newest_first`], [`limit`], [`cursor`] | page of ACTIVE Transactions by date |
 | `list_review_queue` | as `list_transactions` | page of Transactions needing review |
-| `edit_transaction` | `ledger_id`, `txn_id`, `creator`, [`version`], [`txn_date`], [`lines`], [`payee`], [`memo`], [`tags`], [`needs_review`] | Transaction |
+| `edit_transaction` | `ledger_id`, `txn_id`, `creator`, [`version`], [`txn_date`], [`lines`], [`payee`], [`memo`], [`tags`], [`needs_review`], [`cleared_accounts`] (only with `lines`) | Transaction |
+| `clear_transaction` | `ledger_id`, `txn_id`, `creator`, [`account`], [`cleared`], [`version`] | Transaction |
 | `delete_transaction` | `ledger_id`, `txn_id`, `creator`, [`version`] | the tombstone |
 | `create_rule` | `ledger_id`, `name`, `rrule`, `start_date`, `lines`, `creator`, [`end_date`], [`count`], [`payee`], [`memo`], [`tags`] | catch-up result |
 | `get_rule` | `ledger_id`, `rule_id` | Rule |
@@ -103,9 +104,8 @@ from the previous page; `version` makes the write fail with
 
 * **Lists** are `{"items": [...], "cursor": "..." | null}`. A `dump_ledger`
   or filtered `list_rules` page can be short, or empty, with a non-null
-  cursor; keep paging until it is `null`. `list_accounts` and
-  `get_transaction_history` return everything at once, with `cursor`
-  `null`.
+  cursor; keep paging until it is `null`. `list_accounts` returns every
+  Account at once, with `cursor` `null`.
 * **Status filters**: `list_accounts` takes `OPEN`, `CLOSED` or `DELETED`
   (`DELETED` only with `include_deleted`); `list_rules` takes `ACTIVE`,
   `FAILED` or `ENDED`.
@@ -115,9 +115,19 @@ from the previous page; `version` makes the write fail with
   every Transaction line and Rule template line outside a dump.
 * **Lines** are `[{"account": ..., "amount": int, "cleared": bool}]`, with
   `account_id` in place of `account` if preferred. `cleared` defaults to
-  `false`. A request line can't carry `path`.
+  `false`. One line may leave out `amount`, and gets the amount that
+  balances the lines. `cleared_accounts` lists Accounts (paths or ids) whose
+  lines are written cleared. A Rule's template lines can't be cleared. A
+  request line can't carry `path`.
 * **`edit_transaction`** changes only the params passed. `payee` and `memo`
-  may be `null` to clear them; `tags: []` removes every tag.
+  may be `null` to clear them; `tags: []` removes every tag. `lines`
+  replace every line.
+* **`clear_transaction`** marks the lines on `account`, or every line, as
+  cleared, or uncleared with `cleared: false`. It works on lines of CLOSED
+  Accounts. If nothing changes it writes nothing and returns the Transaction
+  as it is.
+* **`update_account`** renames, sets the description, or both, in one
+  write.
 * **`source`** is `MANUAL` (the default) or `PLAID`. `RECURRING` is only
   ever set by a Rule.
 * **Catch-up result** (`create_rule`, `retry_rule`) is

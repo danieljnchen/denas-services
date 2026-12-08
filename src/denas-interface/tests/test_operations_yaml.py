@@ -19,10 +19,10 @@ EXPECTED_OPERATIONS = {
     "create_ledger", "get_ledger", "list_ledgers", "update_ledger",
     "dump_ledger",
     "create_account", "get_account", "list_accounts", "update_account",
-    "rename_account", "move_account", "close_account", "reopen_account",
+    "move_account", "close_account", "reopen_account",
     "delete_account",
-    "create_transaction", "get_transaction", "get_transaction_history",
-    "list_transactions", "list_review_queue", "edit_transaction",
+    "create_transaction", "get_transaction", "list_transactions",
+    "list_review_queue", "edit_transaction", "clear_transaction",
     "delete_transaction",
     "create_rule", "get_rule", "list_rules", "rename_rule", "retry_rule",
     "end_rule",
@@ -92,7 +92,7 @@ def test_every_list_result_is_marked():
     """Methods returning a whole list are marked listing, so every list
     reaches the caller as {"items", "cursor"}."""
     listing = {e["method"] for e in ENTRIES if e.get("listing")}
-    assert listing == {"list_accounts", "get_transaction_history"}
+    assert listing == {"list_accounts"}
 
 
 @pytest.mark.parametrize("markers", [
