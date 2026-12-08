@@ -1,0 +1,341 @@
+# SPDX-FileCopyrightText: 2026 Daniel Chen
+#
+# SPDX-License-Identifier: MIT
+
+# operations lists what callers may invoke: each entry maps a DENASBase
+# method to the JSON Schema its params must satisfy. Params are the method's
+# keyword arguments, 1:1. tests/test_operations_yaml.py keeps these in step
+# with the method signatures.
+#
+# The schemas check shape (types, required, no unknown params). Every rule on
+# values -- lengths, characters, dates, amounts, the accounting equation --
+# is denas-base's, and fails as DDBArgsError, so it is stated once. The one
+# exception is limit's 1-100, the page size the docs promise callers.
+#
+# Response shape markers, at most one per entry:
+#   paginated: true    the method returns (items, cursor); shaped
+#                      {"items", "cursor"}
+#   listing: true      the method returns a whole list; shaped
+#                      {"items", "cursor": null}
+#   returns: [a, b]    the method returns a tuple of that many values; shaped
+#                      {"a", "b"}
+# Otherwise the result is one entity or Struct, shaped as a dict.
+#
+# Not exposed: delete_ledger (operator only), run_due_rules and catch_up_rule
+# (denas-recurring's), and create_rule's and retry_rule's today and
+# catch_up_limit, which are for tests and the daily job.
+#
+# Other top-level keys hold shared schema fragments, referenced by anchor.
+
+ledger_id: &ledger_id {type: string}
+account: &account {type: string}
+creator: &creator {type: string}
+version: &version {type: integer, minimum: 1}
+limit: &limit {type: integer, minimum: 1, maximum: 100}
+cursor: &cursor {type: string}
+date: &date {type: string}
+optional_text: &optional_text {type: [string, "null"]}
+tags: &tags {type: array, items: {type: string}}
+lines: &lines
+  type: array
+  items:
+    type: object
+    additionalProperties: false
+    required: [amount]
+    properties:
+      account: {type: string}
+      account_id: {type: string}
+      amount: {type: integer}
+      cleared: {type: boolean}
+
+operations:
+  # --- Ledgers -------------------------------------------------------------
+
+  - method: create_ledger
+    returns: [ledger, accounts]
+    schema:
+      type: object
+      additionalProperties: false
+      required: [ledger_id, name, description, currency, decimals, creator]
+      properties:
+        ledger_id: *ledger_id
+        name: {type: string}
+        description: {type: string}
+        currency: {type: string}
+        decimals: {type: integer}
+        creator: *creator
+
+  - method: get_ledger
+    schema:
+      type: object
+      additionalProperties: false
+      required: [ledger_id]
+      properties:
+        ledger_id: *ledger_id
+
+  - method: list_ledgers
+    paginated: true
+    schema:
+      type: object
+      additionalProperties: false
+      required: []
+      properties:
+        limit: *limit
+        cursor: *cursor
+
+  - method: update_ledger
+    schema:
+      type: object
+      additionalProperties: false
+      required: [ledger_id]
+      properties:
+        ledger_id: *ledger_id
+        name: {type: string}
+        description: {type: string}
+        version: *version
+
+  - method: dump_ledger
+    paginated: true
+    schema:
+      type: object
+      additionalProperties: false
+      required: [ledger_id]
+      properties:
+        ledger_id: *ledger_id
+        since: {type: string}
+        limit: *limit
+        cursor: *cursor
+
+  # --- Accounts ------------------------------------------------------------
+
+  - method: create_account
+    schema:
+      type: object
+      additionalProperties: false
+      required: [ledger_id, parent, name, creator]
+      properties:
+        ledger_id: *ledger_id
+        parent: *account
+        name: {type: string}
+        creator: *creator
+        description: *optional_text
+
+  - method: get_account
+    schema:
+      type: object
+      additionalProperties: false
+      required: [ledger_id, account]
+      properties:
+        ledger_id: *ledger_id
+        account: *account
+
+  - method: list_accounts
+    listing: true
+    schema:
+      type: object
+      additionalProperties: false
+      required: [ledger_id]
+      properties:
+        ledger_id: *ledger_id
+        include_deleted: {type: boolean}
+
+  - method: update_account
+    schema:
+      type: object
+      additionalProperties: false
+      required: [ledger_id, account, description]
+      properties:
+        ledger_id: *ledger_id
+        account: *account
+        description: *optional_text
+        version: *version
+
+  - method: rename_account
+    schema:
+      type: object
+      additionalProperties: false
+      required: [ledger_id, account, name, creator]
+      properties:
+        ledger_id: *ledger_id
+        account: *account
+        name: {type: string}
+        creator: *creator
+        version: *version
+
+  - method: move_account
+    schema:
+      type: object
+      additionalProperties: false
+      required: [ledger_id, account, new_parent, creator]
+      properties:
+        ledger_id: *ledger_id
+        account: *account
+        new_parent: *account
+        creator: *creator
+        version: *version
+
+  - method: close_account
+    schema: &account_status_change
+      type: object
+      additionalProperties: false
+      required: [ledger_id, account]
+      properties:
+        ledger_id: *ledger_id
+        account: *account
+        version: *version
+
+  - method: reopen_account
+    schema: *account_status_change
+
+  - method: delete_account
+    schema: *account_status_change
+
+  # --- Transactions --------------------------------------------------------
+
+  - method: create_transaction
+    schema:
+      type: object
+      additionalProperties: false
+      required: [ledger_id, txn_date, lines, creator]
+      properties:
+        ledger_id: *ledger_id
+        txn_date: *date
+        lines: *lines
+        creator: *creator
+        source: {type: string, enum: [MANUAL, PLAID]}
+        payee: *optional_text
+        memo: *optional_text
+        tags: {type: [array, "null"], items: {type: string}}
+        needs_review: {type: [boolean, "null"]}
+
+  - method: get_transaction
+    schema: &txn_ref
+      type: object
+      additionalProperties: false
+      required: [ledger_id, txn_id]
+      properties:
+        ledger_id: *ledger_id
+        txn_id: {type: string}
+
+  - method: get_transaction_history
+    schema: *txn_ref
+
+  - method: list_transactions
+    paginated: true
+    schema: &txn_listing
+      type: object
+      additionalProperties: false
+      required: [ledger_id]
+      properties:
+        ledger_id: *ledger_id
+        start_date: *date
+        end_date: *date
+        newest_first: {type: boolean}
+        limit: *limit
+        cursor: *cursor
+
+  - method: list_review_queue
+    paginated: true
+    schema: *txn_listing
+
+  # A param left out is unchanged. payee and memo may be null to clear them;
+  # tags [] removes every tag.
+  - method: edit_transaction
+    schema:
+      type: object
+      additionalProperties: false
+      required: [ledger_id, txn_id, creator]
+      properties:
+        ledger_id: *ledger_id
+        txn_id: {type: string}
+        creator: *creator
+        version: *version
+        txn_date: *date
+        lines: *lines
+        payee: *optional_text
+        memo: *optional_text
+        tags: *tags
+        needs_review: {type: boolean}
+
+  - method: delete_transaction
+    schema:
+      type: object
+      additionalProperties: false
+      required: [ledger_id, txn_id, creator]
+      properties:
+        ledger_id: *ledger_id
+        txn_id: {type: string}
+        creator: *creator
+        version: *version
+
+  # --- Recurring Rules -----------------------------------------------------
+
+  - method: create_rule
+    schema:
+      type: object
+      additionalProperties: false
+      required: [ledger_id, name, rrule, start_date, lines, creator]
+      properties:
+        ledger_id: *ledger_id
+        name: {type: string}
+        rrule: {type: string}
+        start_date: *date
+        lines: *lines
+        creator: *creator
+        end_date: *date
+        count: {type: integer}
+        payee: *optional_text
+        memo: *optional_text
+        tags: {type: [array, "null"], items: {type: string}}
+
+  - method: get_rule
+    schema:
+      type: object
+      additionalProperties: false
+      required: [ledger_id, rule_id]
+      properties:
+        ledger_id: *ledger_id
+        rule_id: {type: string}
+
+  - method: list_rules
+    paginated: true
+    schema:
+      type: object
+      additionalProperties: false
+      required: [ledger_id]
+      properties:
+        ledger_id: *ledger_id
+        limit: *limit
+        cursor: *cursor
+
+  - method: rename_rule
+    schema:
+      type: object
+      additionalProperties: false
+      required: [ledger_id, rule_id, name]
+      properties:
+        ledger_id: *ledger_id
+        rule_id: {type: string}
+        name: {type: string}
+        version: *version
+
+  - method: retry_rule
+    schema:
+      type: object
+      additionalProperties: false
+      required: [ledger_id, rule_id, creator]
+      properties:
+        ledger_id: *ledger_id
+        rule_id: {type: string}
+        creator: *creator
+        version: *version
+
+  - method: end_rule
+    schema:
+      type: object
+      additionalProperties: false
+      required: [ledger_id, rule_id]
+      properties:
+        ledger_id: *ledger_id
+        rule_id: {type: string}
+        version: *version
