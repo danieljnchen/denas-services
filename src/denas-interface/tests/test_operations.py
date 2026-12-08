@@ -125,6 +125,26 @@ def test_list_accounts_is_one_page(ok, ledger, txn):
     assert (expenses["balance"], expenses["total"]) == (0, 8000)
 
 
+def test_list_accounts_filters(ok, invoke, ledger, txn):
+    ok("create_account", ledger_id=LEDGER_ID, parent="Expenses:Groceries",
+       name="Costco", creator=CREATOR)
+    subtree = ok("list_accounts", ledger_id=LEDGER_ID,
+                 account="Expenses:Groceries")
+    assert [a["path"] for a in subtree["items"]] == [
+        "Expenses:Groceries", "Expenses:Groceries:Costco"]
+
+    ok("close_account", ledger_id=LEDGER_ID,
+       account="Expenses:Groceries:Costco")
+    closed = ok("list_accounts", ledger_id=LEDGER_ID, status="CLOSED")
+    assert [a["path"] for a in closed["items"]] == [
+        "Expenses:Groceries:Costco"]
+
+    refused = invoke("list_accounts", ledger_id=LEDGER_ID, status="DELETED")
+    assert refused["error"]["type"] == "DDBArgsError"
+    assert invoke("list_accounts", ledger_id=LEDGER_ID,
+                  status="GONE")["error"]["type"] == "InvalidParams"
+
+
 def test_account_lifecycle(ok, invoke, ledger):
     path = "Assets:Checking"
     ok("update_account", ledger_id=LEDGER_ID, account=path,
@@ -196,6 +216,40 @@ def test_get_transaction_history_is_decoded(ok, txn):
     assert [(e["version"], e["creator"]) for e in history] == [
         (1, CREATOR), (2, "editor")]
     assert history[1]["transaction"]["memo"] == "split later"
+    assert [line["path"] for line in history[1]["transaction"]["lines"]] == [
+        "Expenses:Groceries", "Liabilities:Visa"]
+
+
+def test_transaction_lines_carry_paths(ok, txn):
+    """Every Transaction response names each line's Account by path as well
+    as id; the interface passes denas-base's path through."""
+    expected = ["Expenses:Groceries", "Liabilities:Visa"]
+    assert [line["path"] for line in txn["lines"]] == expected
+    assert all(line["account_id"] for line in txn["lines"])
+
+    got = ok("get_transaction", ledger_id=LEDGER_ID, txn_id=txn["txn_id"])
+    assert [line["path"] for line in got["lines"]] == expected
+
+    ok("rename_account", ledger_id=LEDGER_ID, account="Liabilities:Visa",
+       name="Amex", creator=CREATOR)
+    listed = ok("list_transactions", ledger_id=LEDGER_ID)["items"]
+    assert [line["path"] for line in listed[0]["lines"]] == [
+        "Expenses:Groceries", "Liabilities:Amex"]
+
+
+def test_dump_lines_have_no_path(ok, txn):
+    dumped = ok("dump_ledger", ledger_id=LEDGER_ID)["items"]
+    row = next(i for i in dumped if i.get("txn_id") == txn["txn_id"])
+    assert all("path" not in line for line in row["lines"])
+
+
+def test_request_line_with_path_is_refused(invoke, ledger):
+    response = invoke("create_transaction", ledger_id=LEDGER_ID,
+                      txn_date="2026-12-03", creator=CREATOR,
+                      lines=[{"account": "Expenses:Groceries", "amount": 1,
+                              "path": "Expenses:Groceries"},
+                             {"account": "Liabilities:Visa", "amount": 1}])
+    assert response["error"]["type"] == "InvalidParams"
 
 
 def test_list_transactions_and_review_queue(ok, ledger, txn):
@@ -266,6 +320,8 @@ def test_create_rule_catches_up(ok, ledger):
     assert result["error"] is None
     assert result["more_due"] is False
     assert result["rule"]["status"] == "ACTIVE"
+    assert [line["path"] for line in result["rule"]["template"]["lines"]] == [
+        "Liabilities:Visa", "Assets:Checking"]
     assert_no_keys(result["rule"])
 
 
@@ -280,6 +336,10 @@ def test_rule_lifecycle(ok, invoke, ledger):
                                      ledger_id=LEDGER_ID)["items"]] == [
         rule_id]
 
+    assert [line["path"] for line in ok(
+        "get_rule", ledger_id=LEDGER_ID, rule_id=rule_id)["template"][
+        "lines"]] == ["Liabilities:Visa", "Assets:Checking"]
+
     renamed = ok("rename_rule", ledger_id=LEDGER_ID, rule_id=rule_id,
                  name="Card", version=1)
     assert renamed["name"] == "Card"
@@ -290,6 +350,11 @@ def test_rule_lifecycle(ok, invoke, ledger):
 
     assert ok("end_rule", ledger_id=LEDGER_ID,
               rule_id=rule_id)["status"] == "ENDED"
+
+    assert ok("list_rules", ledger_id=LEDGER_ID,
+              status="ACTIVE")["items"] == []
+    ended = ok("list_rules", ledger_id=LEDGER_ID, status="ENDED")["items"]
+    assert [r["rule_id"] for r in ended] == [rule_id]
 
 
 def test_retry_failed_rule(ok, mgr, ledger):

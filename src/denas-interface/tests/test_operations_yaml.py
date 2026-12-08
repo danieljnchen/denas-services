@@ -7,6 +7,7 @@ import inspect
 import pytest
 import yaml
 from denas_base.manager import DENASBase
+from denas_base.types import AccountStatus, RuleStatus, TxnSource
 
 from denas_interface.manager import (
     DEFAULT_OPERATIONS,
@@ -69,6 +70,22 @@ def test_schema_matches_signature(entry):
 
     # Paginated methods, and only those, take a cursor.
     assert entry.get("paginated", False) == ("cursor" in schema["properties"])
+
+
+# Enums in the schemas, checked against denas-base's so a new value can't be
+# refused at the door. source leaves out RECURRING, which only a Rule sets.
+ENUM_PARAMS = {
+    ("list_accounts", "status"): set(AccountStatus),
+    ("list_rules", "status"): set(RuleStatus),
+    ("create_transaction", "source"): set(TxnSource) - {TxnSource.RECURRING},
+}
+
+
+@pytest.mark.parametrize("method, param", sorted(ENUM_PARAMS))
+def test_enums_match_denas_base(method, param):
+    entry = next(e for e in ENTRIES if e["method"] == method)
+    assert set(entry["schema"]["properties"][param]["enum"]) == \
+        ENUM_PARAMS[(method, param)]
 
 
 @pytest.mark.parametrize("markers", [

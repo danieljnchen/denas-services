@@ -2,30 +2,54 @@
 #
 # SPDX-License-Identifier: MIT
 
-# operations lists what callers may invoke: each entry maps a DENASBase
-# method to the JSON Schema its params must satisfy. Params are the method's
-# keyword arguments, 1:1. tests/test_operations_yaml.py keeps these in step
-# with the method signatures.
+# The denas-interface contract: every operation a caller may invoke, its
+# params, and the shape of its result. denas-interface loads this file as its
+# allow-list, and denas-cli keeps a verbatim copy as its contract, so this
+# file stands on its own.
 #
-# The schemas check shape (types, required, no unknown params). Every rule on
-# values -- lengths, characters, dates, amounts, the accounting equation --
-# is denas-base's, and fails as DDBArgsError, so it is stated once. The one
-# exception is limit's 1-100, the page size the docs promise callers.
+# Request:  {"operation": <method>, "params": {...}}   (params default {})
+# Success:  {"ok": true, "data": <result>}
+# Failure:  {"ok": false, "error": {"type": <exception class name>,
+#                                    "message": <text>}}
 #
-# Response shape markers, at most one per entry:
-#   paginated: true    the method returns (items, cursor); shaped
-#                      {"items", "cursor"}
-#   listing: true      the method returns a whole list; shaped
-#                      {"items", "cursor": null}
-#   returns: [a, b]    the method returns a tuple of that many values; shaped
-#                      {"a", "b"}
-# Otherwise the result is one entity or Struct, shaped as a dict.
+# Each entry's method is a denas-base DENASBase method, and the operation's
+# name. Its params are the method's keyword arguments, 1:1, and must satisfy
+# schema; a param left out takes the method's default. The schemas check
+# shape only (types, required, no unknown params, and the enums below). Every
+# rule on values -- lengths, characters, dates, amounts, the accounting
+# equation -- is denas-base's and fails as DDBArgsError. The one exception is
+# limit's 1-100, the page size the docs promise callers.
 #
-# Not exposed: delete_ledger (operator only), run_due_rules and catch_up_rule
-# (denas-recurring's), and create_rule's and retry_rule's today and
-# catch_up_limit, which are for tests and the daily job.
+# Error types: InvalidRequest (the envelope is malformed), UnknownOperation
+# (not listed here) and InvalidParams (params fail the schema) come from
+# denas-interface before anything reaches DENAS. Every other type is a
+# denas_base.errors class (DDBArgsError, DDBMissingError, ...).
+# DDBInternalError and DDBCorruptedError carry the message "Internal error".
 #
-# Other top-level keys hold shared schema fragments, referenced by anchor.
+# Results: an entity is its denas-base public_dict(), without the DynamoDB
+# key attributes (PK, SK, GSI1PK, ...); its "type" names its class. Enums are
+# strings. A Transaction's history is base64 gzipped JSON, as stored.
+# Transaction lines and Rule template lines carry the Account's current
+# "path" beside "account_id" (null if the Account is DELETED), except in
+# dump_ledger, which returns rows as stored.
+#
+# Result shape markers, at most one per entry:
+#   paginated: true    the method returns (items, cursor); data is
+#                      {"items": [...], "cursor": str | null}. Pass cursor
+#                      back for the next page; a page can be short, or
+#                      empty, and still have a cursor.
+#   listing: true      the method returns a whole list; data is
+#                      {"items": [...], "cursor": null}
+#   returns: [a, b]    the method returns a tuple of that many values; data
+#                      is {"a": ..., "b": ...}
+# Without a marker, data is the one entity or result struct (a dict).
+#
+# Not operations: delete_ledger (operator only), run_due_rules and
+# catch_up_rule (denas-recurring's), and create_rule's and retry_rule's today
+# and catch_up_limit, which are for tests and the daily job.
+#
+# Top-level keys other than operations hold shared schema fragments,
+# referenced by anchor.
 
 ledger_id: &ledger_id {type: string}
 account: &account {type: string}
@@ -36,6 +60,9 @@ cursor: &cursor {type: string}
 date: &date {type: string}
 optional_text: &optional_text {type: [string, "null"]}
 tags: &tags {type: array, items: {type: string}}
+# Lines in a request: account (a path or an id) or account_id, an amount,
+# and optionally cleared. A line's path appears only in responses; denas-base
+# refuses it in a request.
 lines: &lines
   type: array
   items:
@@ -129,6 +156,9 @@ operations:
         ledger_id: *ledger_id
         account: *account
 
+  # account limits the list to that Account and its descendants. DELETED
+  # Accounts are listed only with include_deleted, and status DELETED
+  # without it is a DDBArgsError.
   - method: list_accounts
     listing: true
     schema:
@@ -137,6 +167,8 @@ operations:
       required: [ledger_id]
       properties:
         ledger_id: *ledger_id
+        account: *account
+        status: {type: string, enum: [OPEN, CLOSED, DELETED]}
         include_deleted: {type: boolean}
 
   - method: update_account
@@ -217,6 +249,9 @@ operations:
         ledger_id: *ledger_id
         txn_id: {type: string}
 
+  # Oldest first. Each entry's transaction is the whole Transaction after
+  # that write (null for a delete), its lines with the Accounts' current
+  # paths.
   - method: get_transaction_history
     schema: *txn_ref
 
@@ -270,6 +305,12 @@ operations:
 
   # --- Recurring Rules -----------------------------------------------------
 
+  # create_rule and retry_rule create the occurrences already due, at most
+  # 100 per call, and return {"rule", "txn_ids", "error", "more_due",
+  # "contended"}: the Rule afterwards, the Transactions created (oldest
+  # first), the error if an occurrence failed and the Rule went FAILED,
+  # whether occurrences are still due for the daily run, and whether
+  # contention cut the catch-up short.
   - method: create_rule
     schema:
       type: object
@@ -305,6 +346,7 @@ operations:
       required: [ledger_id]
       properties:
         ledger_id: *ledger_id
+        status: {type: string, enum: [ACTIVE, FAILED, ENDED]}
         limit: *limit
         cursor: *cursor
 
