@@ -253,6 +253,7 @@ operations:
   # that write (null for a delete), its lines with the Accounts' current
   # paths.
   - method: get_transaction_history
+    listing: true
     schema: *txn_ref
 
   - method: list_transactions

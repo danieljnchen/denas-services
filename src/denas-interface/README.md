@@ -89,7 +89,7 @@ from the previous page; `version` makes the write fail with
 | `delete_account` | `ledger_id`, `account`, [`version`] | the tombstone |
 | `create_transaction` | `ledger_id`, `txn_date`, `lines`, `creator`, [`source`], [`payee`], [`memo`], [`tags`], [`needs_review`] | Transaction |
 | `get_transaction` | `ledger_id`, `txn_id` | Transaction, with `history` |
-| `get_transaction_history` | `ledger_id`, `txn_id` | list of history entries, oldest first |
+| `get_transaction_history` | `ledger_id`, `txn_id` | history entries, oldest first; `cursor` always `null` |
 | `list_transactions` | `ledger_id`, [`start_date`], [`end_date`], [`newest_first`], [`limit`], [`cursor`] | page of ACTIVE Transactions by date |
 | `list_review_queue` | as `list_transactions` | page of Transactions needing review |
 | `edit_transaction` | `ledger_id`, `txn_id`, `creator`, [`version`], [`txn_date`], [`lines`], [`payee`], [`memo`], [`tags`], [`needs_review`] | Transaction |
@@ -103,8 +103,9 @@ from the previous page; `version` makes the write fail with
 
 * **Lists** are `{"items": [...], "cursor": "..." | null}`. A `dump_ledger`
   or filtered `list_rules` page can be short, or empty, with a non-null
-  cursor; keep paging until it is `null`. `list_accounts` returns every
-  Account at once, with `cursor` `null`.
+  cursor; keep paging until it is `null`. `list_accounts` and
+  `get_transaction_history` return everything at once, with `cursor`
+  `null`.
 * **Status filters**: `list_accounts` takes `OPEN`, `CLOSED` or `DELETED`
   (`DELETED` only with `include_deleted`); `list_rules` takes `ACTIVE`,
   `FAILED` or `ENDED`.

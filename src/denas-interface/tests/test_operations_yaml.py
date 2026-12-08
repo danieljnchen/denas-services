@@ -88,6 +88,13 @@ def test_enums_match_denas_base(method, param):
         ENUM_PARAMS[(method, param)]
 
 
+def test_every_list_result_is_marked():
+    """Methods returning a whole list are marked listing, so every list
+    reaches the caller as {"items", "cursor"}."""
+    listing = {e["method"] for e in ENTRIES if e.get("listing")}
+    assert listing == {"list_accounts", "get_transaction_history"}
+
+
 @pytest.mark.parametrize("markers", [
     {"paginated": True, "listing": True},
     {"paginated": True, "returns": ["a", "b"]},

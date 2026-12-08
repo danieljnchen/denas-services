@@ -208,15 +208,17 @@ def test_get_transaction_carries_gzipped_history(ok, txn):
     assert [entry["version"] for entry in history] == [1]
 
 
-def test_get_transaction_history_is_decoded(ok, txn):
+def test_get_transaction_history_is_a_listing(ok, txn):
     ok("edit_transaction", ledger_id=LEDGER_ID, txn_id=txn["txn_id"],
        creator="editor", memo="split later")
     history = ok("get_transaction_history", ledger_id=LEDGER_ID,
                  txn_id=txn["txn_id"])
-    assert [(e["version"], e["creator"]) for e in history] == [
+    assert history["cursor"] is None
+    entries = history["items"]
+    assert [(e["version"], e["creator"]) for e in entries] == [
         (1, CREATOR), (2, "editor")]
-    assert history[1]["transaction"]["memo"] == "split later"
-    assert [line["path"] for line in history[1]["transaction"]["lines"]] == [
+    assert entries[1]["transaction"]["memo"] == "split later"
+    assert [line["path"] for line in entries[1]["transaction"]["lines"]] == [
         "Expenses:Groceries", "Liabilities:Visa"]
 
 
