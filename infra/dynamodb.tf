@@ -35,61 +35,55 @@ resource "aws_dynamodb_table" "denas_table" {
     type = "S"
   }
 
-  attribute {
-    name = "GSI1PK"
-    type = "S"
-  }
+  # GSI1PK/GSI1SK and GSI2PK/GSI2SK are NOT declared here. Each
+  # aws_dynamodb_global_secondary_index (below) adds its own via its own
+  # UpdateTable call, whose key_schema already carries their attribute_type.
+  # Declaring them on the table too would put them in this resource's
+  # CreateTable call unused by any key schema here, which AWS rejects with
+  # "All attributes must be indexed".
+}
 
-  attribute {
-    name = "GSI1SK"
-    type = "S"
-  }
+# Ledgers (LEDGERS), each Ledger's ACTIVE Transactions by date, and ACTIVE
+# Recurring Rules by next date (RULESDUE), which denas-recurring queries.
+resource "aws_dynamodb_global_secondary_index" "gsi1" {
+  table_name = aws_dynamodb_table.denas_table.name
+  index_name = "GSI1"
 
-  attribute {
-    name = "GSI2PK"
-    type = "S"
-  }
-
-  attribute {
-    name = "GSI2SK"
-    type = "S"
-  }
-
-  # Inline rather than as aws_dynamodb_global_secondary_index resources (as
-  # pl8-services does for its one GSI), so CreateTable builds both indexes
-  # with the table, instead of two later UpdateTable calls, one index each,
-  # that DynamoDB would have to run one after the other.
-
-  # Ledgers (LEDGERS), each Ledger's ACTIVE Transactions by date, and ACTIVE
-  # Recurring Rules by next date (RULESDUE), which denas-recurring queries.
-  global_secondary_index {
-    name            = "GSI1"
+  projection {
     projection_type = "ALL"
-
-    key_schema {
-      attribute_name = "GSI1PK"
-      key_type       = "HASH"
-    }
-
-    key_schema {
-      attribute_name = "GSI1SK"
-      key_type       = "RANGE"
-    }
   }
 
-  # The review queue: ACTIVE Transactions that need review, by date.
-  global_secondary_index {
-    name            = "GSI2"
+  key_schema {
+    attribute_name = "GSI1PK"
+    attribute_type = "S"
+    key_type       = "HASH"
+  }
+
+  key_schema {
+    attribute_name = "GSI1SK"
+    attribute_type = "S"
+    key_type       = "RANGE"
+  }
+}
+
+# The review queue: ACTIVE Transactions that need review, by date.
+resource "aws_dynamodb_global_secondary_index" "gsi2" {
+  table_name = aws_dynamodb_table.denas_table.name
+  index_name = "GSI2"
+
+  projection {
     projection_type = "ALL"
+  }
 
-    key_schema {
-      attribute_name = "GSI2PK"
-      key_type       = "HASH"
-    }
+  key_schema {
+    attribute_name = "GSI2PK"
+    attribute_type = "S"
+    key_type       = "HASH"
+  }
 
-    key_schema {
-      attribute_name = "GSI2SK"
-      key_type       = "RANGE"
-    }
+  key_schema {
+    attribute_name = "GSI2SK"
+    attribute_type = "S"
+    key_type       = "RANGE"
   }
 }
