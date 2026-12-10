@@ -34,8 +34,9 @@ jobs:
       - name: Install dependencies
         run: uv sync --locked --all-packages
 
-      # Each workspace member is a Lambda with its own pytest config, so run
-      # them one at a time; new members are picked up without editing this.
+      # Each workspace member (a Lambda, or the operator scripts) has its own
+      # pytest config, so run them one at a time; new members are picked up
+      # without editing this.
       - name: Run ruff check
         run: |
           for member in denas-*/; do

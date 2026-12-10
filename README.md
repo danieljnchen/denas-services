@@ -19,12 +19,15 @@ Managed with [OpenTofu](https://opentofu.org/):
   invocations, error-level log lines, and a daily run that didn't happen
 - A Lambda layer holding the third-party dependencies shared by both
   functions
+- An IAM policy for operators who may delete a Ledger, attached to no one
+  here (see [Operator scripts](#operator-scripts))
 
 ## Lambda functions
 
 Each function lives under `src/` as a member of one
 [uv](https://docs.astral.sh/uv/) workspace, so a single `src/uv.lock` pins
-the dependencies of both. Those dependencies ship once, in the
+the dependencies of both (and of the [operator scripts](#operator-scripts),
+which run the same denas-base). Those dependencies ship once, in the
 `<environment>-denas-deps` layer that `src/build-layer.sh` installs for arm64
 `python3.14`. Each function's own zip holds only its source package.
 OpenTofu builds both zips with `archive_file`; fixed file modes and a build
@@ -59,6 +62,63 @@ denas-docs [Recurring](https://github.com/danieljnchen/denas-docs/blob/main/arch
 
 The not-run alarm counts invocations per day, so it fires once after a
 fresh deploy, until the first scheduled run.
+
+## Operator scripts
+
+Tasks deliberately not offered through denas-interface, run by an operator
+with their own AWS credentials. They live in the `src/denas-operator`
+workspace member, which is never deployed. See denas-docs
+[Backend overview](https://github.com/danieljnchen/denas-docs/blob/main/architecture/backend/overview.md#operator-scripts).
+
+### Deleting a Ledger
+
+`denas-delete-ledger` permanently deletes a Ledger and everything in it with
+denas-base's `delete_ledger`, as denas-docs
+[Ledger deletion](https://github.com/danieljnchen/denas-docs/blob/main/architecture/backend/ledger-deletion.md)
+describes. IAM is the only guard: denas-interface's role can't do this.
+
+**Credentials.** Your own, from the usual AWS credential chain (`--profile`
+or `AWS_PROFILE`, environment variables, SSO), for the account and region
+the table is in. They need the `<environment>-denas-ledger-deletion` policy
+(output `denas_ledger_deletion_policy_arn`), which this repo creates but
+doesn't attach: attach it outside this repo to whoever may delete Ledgers.
+It allows `Query` and `BatchWriteItem` on the table and
+`DescribeContinuousBackups`.
+
+**Running it.** Requires `uv`. From `src/`:
+
+```bash
+uv run denas-delete-ledger <environment> <ledger_id> --dry-run
+uv run denas-delete-ledger <environment> <ledger_id> [--profile <profile>] [--region <region>]
+```
+
+The table is `<environment>-denas-table`. It first prints the AWS account,
+the table, whether point-in-time recovery is on, and how many Recurring
+Rules, Transactions, Account name markers, Accounts and Ledger rows it will
+delete. Then:
+
+- `--dry-run` stops there.
+- Otherwise it asks you to type the Ledger id back, and deletes only if you
+  do. Without a terminal it refuses unless you pass `--yes`, which skips the
+  question; use it only in a script that has already checked the counts.
+
+It exits 0 once the Ledger is deleted (or after a dry run), 1 if the Ledger
+doesn't exist, you didn't confirm, or the delete failed, and 2 for bad
+arguments. It refuses, deleting nothing, if the Ledger's partition holds a
+row `delete_ledger` doesn't know how to remove.
+
+Before you run it:
+
+- Nothing stops writes during a delete, so make sure the Ledger isn't in use.
+  Recurring Rules go first, so `denas-recurring` can't add to it once the
+  delete starts.
+- A deleted Ledger can only come back through point-in-time recovery, which
+  restores the whole table into a new table, at most 35 days back. Copy the
+  Ledger's partition back from there; never point DENAS at the restored
+  table.
+
+If it fails or is interrupted, run it again: the Ledger row goes last, so
+the Ledger stays listed and its id taken until the job is finished.
 
 ## Deployment
 
