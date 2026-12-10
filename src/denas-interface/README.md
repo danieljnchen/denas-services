@@ -31,8 +31,8 @@ JSON denas-base stores, base64-encoded. Transaction lines and Rule template
 lines carry the Account's current `path` beside `account_id` (`null` if it
 was deleted), except in `dump_ledger`, which returns rows as stored. Each
 row carries `type`, its denas-base class name
-(`LedgerInfo`, `Account`, `AccountNameMarker`, `Transaction`,
-`RecurringRule`), which tells the kinds in a dump apart.
+(`LedgerInfo`, `Account`, `Transaction`, `RecurringRule`), which tells the
+kinds in a dump apart.
 
 Failure:
 
@@ -56,7 +56,8 @@ dates, amounts, the accounting equation) is denas-base's and fails as
 `DDBArgsError`.
 
 `DDBTransactionConflictError` means contention outlasted denas-base's
-retries and nothing was applied, so the same request can be retried.
+retries, or the entity kept changing under a write that named no `version`,
+and nothing was applied, so the same request can be retried.
 `DDBInternalError` and its subclass `DDBCorruptedError` are server-side
 faults: they come back as a normal `ok: false` response with the message
 `"Internal error"`, and the detail is logged at error level. Any other
@@ -79,7 +80,7 @@ from the previous page; `version` makes the write fail with
 | `get_ledger` | `ledger_id` | Ledger |
 | `list_ledgers` | [`limit`], [`cursor`] | page of Ledgers |
 | `update_ledger` | `ledger_id`, [`name`], [`description`], [`version`] | Ledger |
-| `dump_ledger` | `ledger_id`, [`since`], [`limit`], [`cursor`] | page of rows of every kind, tombstones included |
+| `dump_ledger` | `ledger_id`, [`since`], [`limit`], [`cursor`] | page of rows of every kind but Account name markers, tombstones included |
 | `create_account` | `ledger_id`, `parent`, `name`, `creator`, [`description`] | Account |
 | `get_account` | `ledger_id`, `account` | Account, with `path` and `total` |
 | `list_accounts` | `ledger_id`, [`account`], [`status`], [`include_deleted`] | every Account, or `account`'s subtree, by path; `cursor` always `null` |
@@ -89,7 +90,7 @@ from the previous page; `version` makes the write fail with
 | `reopen_account` | `ledger_id`, `account`, [`version`] | Account |
 | `delete_account` | `ledger_id`, `account`, [`version`] | the tombstone |
 | `create_transaction` | `ledger_id`, `txn_date`, `lines`, `creator`, [`source`], [`payee`], [`memo`], [`tags`], [`needs_review`], [`cleared_accounts`] | Transaction |
-| `get_transaction` | `ledger_id`, `txn_id`, [`history`] | Transaction; with `history: true`, its history entries, oldest first |
+| `get_transaction` | `ledger_id`, `txn_id`, [`history`] | Transaction; with `history: true`, its history entries, oldest first, each holding the whole Transaction after that write (a delete's, the tombstone) |
 | `list_transactions` | `ledger_id`, [`start_date`], [`end_date`], [`newest_first`], [`limit`], [`cursor`] | page of ACTIVE Transactions by date |
 | `list_review_queue` | as `list_transactions` | page of Transactions needing review |
 | `edit_transaction` | `ledger_id`, `txn_id`, `creator`, [`version`], [`txn_date`], [`lines`], [`payee`], [`memo`], [`tags`], [`needs_review`], [`cleared_accounts`] (only with `lines`) | Transaction |

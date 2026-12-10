@@ -90,8 +90,9 @@ def test_dump_ledger_pages_every_row_kind(ok, txn):
             break
 
     kinds = {item["type"] for item in items}
-    assert {"LedgerInfo", "Account", "AccountNameMarker",
-            "Transaction"} <= kinds
+    assert {"LedgerInfo", "Account", "Transaction"} <= kinds
+    # Name markers are an index of the live Accounts, rebuilt on restore.
+    assert "AccountNameMarker" not in kinds
     for item in items:
         assert_no_keys(item)
 
@@ -344,6 +345,13 @@ def test_delete_transaction_leaves_tombstone(ok, invoke, txn):
     deleted = ok("delete_transaction", ledger_id=LEDGER_ID,
                  txn_id=txn["txn_id"], creator=CREATOR)
     assert deleted["status"] == "DELETED"
+
+    got = ok("get_transaction", ledger_id=LEDGER_ID, txn_id=txn["txn_id"],
+             history=True)
+    last = got["history"][-1]
+    assert "deleted" not in last
+    assert last["version"] == deleted["version"]
+    assert last["transaction"]["status"] == "DELETED"
 
     again = invoke("delete_transaction", ledger_id=LEDGER_ID,
                    txn_id=txn["txn_id"], creator=CREATOR)
