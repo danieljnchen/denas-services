@@ -1,3 +1,7 @@
+# SPDX-FileCopyrightText: 2026 Daniel Chen
+#
+# SPDX-License-Identifier: MIT
+
 # Workspace root for denas-services' Lambdas. One lockfile pins every
 # function's dependencies, so a shared layer ships exactly the versions each
 # function is tested against.
