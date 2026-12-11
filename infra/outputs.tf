@@ -26,8 +26,3 @@ output "denas_recurring_function_name" {
   value       = module.denas_recurring.function_name
   description = "Name of the daily denas-recurring Lambda"
 }
-
-output "denas_ledger_deletion_policy_arn" {
-  value       = aws_iam_policy.denas_ledger_deletion.arn
-  description = "ARN of the IAM policy denas-delete-ledger needs, to attach to an operator outside this repo"
-}

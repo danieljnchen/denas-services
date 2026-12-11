@@ -19,8 +19,6 @@ Managed with [OpenTofu](https://opentofu.org/):
   invocations, error-level log lines, and a daily run that didn't happen
 - A Lambda layer holding the third-party dependencies shared by both
   functions
-- An IAM policy for operators who may delete a Ledger, attached to no one
-  here (see [Operator scripts](#operator-scripts))
 
 ## Lambda functions
 
@@ -77,13 +75,19 @@ denas-base's `delete_ledger`, as denas-docs
 [Ledger deletion](https://github.com/danieljnchen/denas-docs/blob/main/architecture/backend/ledger-deletion.md)
 describes. IAM is the only guard: denas-interface's role can't do this.
 
-**Credentials.** Your own, from the usual AWS credential chain (`--profile`
-or `AWS_PROFILE`, environment variables, SSO), for the account and region
-the table is in. They need the `<environment>-denas-ledger-deletion` policy
-(output `denas_ledger_deletion_policy_arn`), which this repo creates but
-doesn't attach: attach it outside this repo to whoever may delete Ledgers.
-It allows `Query` and `BatchWriteItem` on the table and
-`DescribeContinuousBackups`.
+**Credentials.** Whatever AWS credentials you already have, from the
+standard credential chain (`--profile` or `AWS_PROFILE`, environment
+variables, SSO), for the account and region the table is in (`--region` or
+your AWS config). This repo provisions no operator role or policy. On the
+table (`denas_table_arn`), the credentials need:
+
+- `dynamodb:Query` and `dynamodb:BatchWriteItem`: what `delete_ledger` uses
+  (and the count beforehand). Whoever has these can delete a Ledger.
+- `dynamodb:DescribeContinuousBackups` (optional): to show whether
+  point-in-time recovery is on. Without it the script prints "unknown" and
+  carries on.
+
+`sts:GetCallerIdentity`, used to show the account, needs no permission.
 
 **Running it.** Requires `uv`. From `src/`:
 
