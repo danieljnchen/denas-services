@@ -1,0 +1,34 @@
+# SPDX-FileCopyrightText: 2026 Daniel Chen
+#
+# SPDX-License-Identifier: MIT
+
+[project]
+name = "denas-operator"
+version = "0.1.0"
+description = "DENAS operator scripts, run with an operator's own AWS credentials"
+requires-python = ">=3.14"
+dependencies = [
+    "denas-base~=0.0.4",
+    "boto3~=1.43.40",
+    "aws-lambda-powertools~=3.35.0",
+]
+
+[project.scripts]
+denas-delete-ledger = "denas_operator.delete_ledger:main"
+
+[dependency-groups]
+dev = [
+    "moto~=5.2.2",
+    "ruff~=0.16.8",
+    "pytest~=9.1.1",
+]
+
+# Unlike the Lambdas, this member is installed, so `uv run` finds its
+# console scripts. It is not deployed: build-layer.sh skips workspace
+# members, and its dependencies are already the Lambdas'.
+[build-system]
+requires = ["uv_build>=0.9.26,<0.10.0"]
+build-backend = "uv_build"
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]

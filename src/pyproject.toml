@@ -2,8 +2,9 @@
 #
 # SPDX-License-Identifier: MIT
 
-# Workspace root for denas-services' Lambdas. One lockfile pins every
-# function's dependencies, so a shared layer ships exactly the versions each
-# function is tested against.
+# Workspace root for denas-services' Lambdas and operator scripts. One
+# lockfile pins every member's dependencies, so a shared layer ships exactly
+# the versions each function is tested against, and the operator scripts
+# (denas-operator, never deployed) run the same denas-base.
 [tool.uv.workspace]
 members = ["denas-*"]
